@@ -46,6 +46,27 @@ class VolumeFirstLiveTests(unittest.TestCase):
         self.assertEqual(result["status"], "OUTSIDE_US_REGULAR_CONTEXT_WINDOW")
         self.assertFalse(called)
 
+    def test_premarket_window_starts_at_0400_et_and_uses_completed_minutes(self):
+        asof = datetime(2026, 11, 19, 9, 6, tzinfo=timezone.utc)  # 04:06 ET
+        begin, end = collection_window(asof)
+        self.assertEqual(end, datetime(2026, 11, 19, 9, 5, tzinfo=timezone.utc))
+        self.assertEqual(begin, datetime(2026, 11, 19, 9, 0, tzinfo=timezone.utc))
+
+    def test_after_hours_window_starts_at_1600_et(self):
+        asof = datetime(2026, 11, 19, 21, 6, tzinfo=timezone.utc)  # 16:06 ET
+        begin, end = collection_window(asof)
+        self.assertEqual(end, datetime(2026, 11, 19, 21, 5, tzinfo=timezone.utc))
+        self.assertEqual(begin, datetime(2026, 11, 19, 21, 0, tzinfo=timezone.utc))
+
+    def test_overnight_and_session_transition_gaps_are_excluded(self):
+        for stamp in (
+            datetime(2026, 11, 19, 8, 0, tzinfo=timezone.utc),   # 03:00 ET
+            datetime(2026, 11, 19, 14, 30, tzinfo=timezone.utc),  # 09:30 ET
+            datetime(2026, 11, 20, 1, 0, tzinfo=timezone.utc),    # 20:00 ET
+            datetime(2026, 11, 21, 15, 0, tzinfo=timezone.utc),   # Saturday
+        ):
+            self.assertIsNone(collection_window(stamp))
+
     def test_recent_pattern_is_asof_only_and_not_buy_signal(self):
         rows = [bar(i, low=1 + i * .01, volume=300 if i == 29 else 10)
                 for i in range(30)]
