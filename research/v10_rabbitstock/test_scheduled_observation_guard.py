@@ -26,6 +26,13 @@ class ScheduledObservationGuardTests(unittest.TestCase):
         self.assertTrue(post["run_scan"])
         self.assertEqual(post["market_session"], "AFTER_HOURS")
 
+    def test_friday_late_after_hours_is_allowed_but_saturday_et_is_not(self):
+        friday_late = self.check("2026-12-04T19:15:00-05:00")
+        saturday = self.check("2026-12-05T00:15:00-05:00")
+        self.assertTrue(friday_late["run_scan"])
+        self.assertEqual(friday_late["market_session"], "AFTER_HOURS")
+        self.assertFalse(saturday["run_scan"])
+
     def test_closed_minutes_and_overnight_are_skipped(self):
         for stamp in (
             "2026-12-01T04:00:00-05:00",
