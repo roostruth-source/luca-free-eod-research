@@ -6,6 +6,10 @@ on:
     # weekends, known full closures, unsupported calendar years and closed sessions.
     # Runs every 15 minutes in a broad UTC envelope covering supported US sessions.
     - cron: "*/15 8-23,0-1 * * 1-5"
+    # Friday 19:00-20:00 ET falls on Saturday 00:00-01:00 UTC in winter.
+    # The local-time gate rejects Saturday ET runs; this UTC exception fills
+    # only the final Friday after-hours window.
+    - cron: "*/15 0-1 * * 6"
   workflow_dispatch:
     inputs:
       approval:
