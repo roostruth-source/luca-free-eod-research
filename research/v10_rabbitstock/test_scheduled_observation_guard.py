@@ -1,0 +1,79 @@
+import unittest
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from scheduled_observation_guard import (
+    EXPECTED_APPROVAL, EXPECTED_BRANCH, evaluate,
+)
+
+ET = ZoneInfo("America/New_York")
+
+
+class ScheduledObservationGuardTests(unittest.TestCase):
+    def check(self, raw, event="schedule", branch=EXPECTED_BRANCH, approval=""):
+        return evaluate(datetime.fromisoformat(raw), event, branch, approval)
+
+    def test_regular_session_slot_is_allowed(self):
+        result = self.check("2026-12-01T10:15:00-05:00")
+        self.assertTrue(result["run_scan"])
+        self.assertEqual(result["market_session"], "REGULAR")
+
+    def test_premarket_and_after_hours_are_allowed(self):
+        pre = self.check("2026-12-01T04:15:00-05:00")
+        post = self.check("2026-12-01T16:15:00-05:00")
+        self.assertTrue(pre["run_scan"])
+        self.assertEqual(pre["market_session"], "PREMARKET")
+        self.assertTrue(post["run_scan"])
+        self.assertEqual(post["market_session"], "AFTER_HOURS")
+
+    def test_closed_minutes_and_overnight_are_skipped(self):
+        for stamp in (
+            "2026-12-01T04:00:00-05:00",
+            "2026-12-01T09:30:00-05:00",
+            "2026-12-01T16:00:00-05:00",
+            "2026-12-01T20:00:00-05:00",
+        ):
+            self.assertFalse(self.check(stamp)["run_scan"], stamp)
+
+    def test_weekend_and_known_holiday_are_skipped(self):
+        self.assertFalse(self.check("2026-12-05T10:15:00-05:00")["run_scan"])
+        self.assertFalse(self.check("2026-12-25T10:15:00-05:00")["run_scan"])
+
+    def test_early_close_uses_1300_regular_close(self):
+        regular = self.check("2026-11-27T12:45:00-05:00")
+        gap = self.check("2026-11-27T13:15:00-05:00")
+        self.assertTrue(regular["run_scan"])
+        self.assertFalse(gap["run_scan"])
+
+    def test_wrong_branch_event_or_manual_approval_is_blocked(self):
+        self.assertFalse(self.check(
+            "2026-12-01T10:15:00-05:00", branch="main")["run_scan"])
+        self.assertFalse(self.check(
+            "2026-12-01T10:15:00-05:00", event="push")["run_scan"])
+        self.assertFalse(self.check(
+            "2026-12-01T10:15:00-05:00",
+            event="workflow_dispatch")["run_scan"])
+        self.assertTrue(self.check(
+            "2026-12-01T10:15:00-05:00",
+            event="workflow_dispatch",
+            approval=EXPECTED_APPROVAL)["run_scan"])
+
+    def test_schedule_must_align_to_15_minute_slot(self):
+        result = self.check("2026-12-01T10:17:00-05:00")
+        self.assertFalse(result["run_scan"])
+        self.assertIn("NOT_A_SCHEDULED_15_MINUTE_SLOT", result["reasons"])
+
+    def test_unknown_calendar_year_fails_closed(self):
+        result = self.check("2029-12-03T10:15:00-05:00")
+        self.assertFalse(result["run_scan"])
+        self.assertIn("NYSE_CALENDAR_YEAR_NOT_SUPPORTED", result["reasons"])
+
+    def test_all_outputs_keep_watch_only_safety_flags(self):
+        result = self.check("2026-12-01T10:15:00-05:00")
+        self.assertTrue(result["WATCH_ONLY"])
+        self.assertTrue(result["NO_ORDERS"])
+        self.assertEqual(result["validation_status"], "NOT_VALIDATED")
+
+
+if __name__ == "__main__":
+    unittest.main()
