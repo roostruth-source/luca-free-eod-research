@@ -3,14 +3,14 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from scheduled_observation_guard import (
-    EXPECTED_APPROVAL, EXPECTED_BRANCH, evaluate,
+    EXPECTED_APPROVAL, EXPECTED_BRANCHES, evaluate,
 )
 
 ET = ZoneInfo("America/New_York")
 
 
 class ScheduledObservationGuardTests(unittest.TestCase):
-    def check(self, raw, event="schedule", branch=EXPECTED_BRANCH, approval=""):
+    def check(self, raw, event="schedule", branch="research/v10-rabbitstock-eval", approval=""):
         return evaluate(datetime.fromisoformat(raw), event, branch, approval)
 
     def test_regular_session_slot_is_allowed(self):
