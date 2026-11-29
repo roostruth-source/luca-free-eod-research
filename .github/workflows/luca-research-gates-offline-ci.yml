@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - research/v03-stage24-evidence
+      - fix/v03-sec-numeric-syntax-20261129
     paths:
       - 'research_candidate_gate.py'
       - 'research_volume_anomaly.py'
@@ -26,7 +27,7 @@ permissions:
 
 jobs:
   offline-research-gates:
-    if: github.ref == 'refs/heads/research/v03-stage24-evidence'
+    if: github.ref == 'refs/heads/research/v03-stage24-evidence' || github.ref == 'refs/heads/fix/v03-sec-numeric-syntax-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
