@@ -15,7 +15,7 @@ from prospective_outcomes import (
 )
 
 ET = ZoneInfo("America/New_York")
-EXPECTED_BRANCH = "research/v10-rabbitstock-eval"
+EXPECTED_BRANCHES = {"main", "research/v10-rabbitstock-eval"}
 EXPECTED_APPROVAL = "RUN_V10_SCHEDULED_WATCH_ONLY"
 
 
@@ -28,7 +28,7 @@ def evaluate(now: datetime, event_name: str, ref_name: str,
 
     if event_name not in {"schedule", "workflow_dispatch"}:
         reasons.append("UNSUPPORTED_EVENT")
-    if ref_name != EXPECTED_BRANCH:
+    if ref_name not in EXPECTED_BRANCHES:
         reasons.append("WRONG_RESEARCH_BRANCH")
     if event_name == "workflow_dispatch" and approval != EXPECTED_APPROVAL:
         reasons.append("MANUAL_APPROVAL_REQUIRED")
