@@ -46,8 +46,10 @@ class ScheduledObservationGuardTests(unittest.TestCase):
         self.assertFalse(gap["run_scan"])
 
     def test_wrong_branch_event_or_manual_approval_is_blocked(self):
-        self.assertFalse(self.check(
+        self.assertTrue(self.check(
             "2026-12-01T10:15:00-05:00", branch="main")["run_scan"])
+        self.assertFalse(self.check(
+            "2026-12-01T10:15:00-05:00", branch="feature/random")["run_scan"])
         self.assertFalse(self.check(
             "2026-12-01T10:15:00-05:00", event="push")["run_scan"])
         self.assertFalse(self.check(
