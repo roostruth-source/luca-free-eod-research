@@ -1,0 +1,92 @@
+name: LUCA V10 Scheduled 15-Minute Read-Only Watchlist
+
+on:
+  schedule:
+    # UTC scheduler; the Python gate converts to New York time and rejects
+    # weekends, known full closures, unsupported calendar years and closed sessions.
+    # Runs every 15 minutes in a broad UTC envelope covering supported US sessions.
+    - cron: "*/15 8-23,0-1 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      approval:
+        description: "Type RUN_V10_SCHEDULED_WATCH_ONLY to run one read-only scan"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: luca-v10-scheduled-watchlist
+  cancel-in-progress: false
+
+jobs:
+  observe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: research/v10_rabbitstock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run offline safety tests before any market request
+        run: |
+          python -m unittest discover -v
+          python ../v03_stage24/test_auto_enrich_iex.py
+      - name: Gate by New York session, branch, calendar and cadence
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          APPROVAL: ${{ inputs.approval }}
+        run: |
+          python scheduled_observation_guard.py \
+            --event-name "$EVENT_NAME" \
+            --ref-name "$REF_NAME" \
+            --approval "$APPROVAL" \
+            --output build_outputs/scheduled_guard.json \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Collect one read-only V10 watchlist
+        if: steps.gate.outputs.run_scan == 'true'
+        env:
+          ALPACA_KEY: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_API_SECRET_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          python run_live_research.py \
+            --output build_outputs/scheduled_live_watchlist.json \
+            --html-output build_outputs/scheduled_live_watchlist.html
+      - name: Verify output remains watch-only
+        if: steps.gate.outputs.run_scan == 'true'
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("build_outputs/scheduled_live_watchlist.json").read_text())
+          assert report["WATCH_ONLY"] is True
+          assert report["NO_ORDERS"] is True
+          assert report["validation_status"] == "NOT_VALIDATED"
+          assert all(row["NO_ORDERS"] is True for row in report["rows"])
+          print(json.dumps({
+              "candidate_count": report["candidate_count"],
+              "source_status": report["source_status"],
+              "coverage": report["coverage"],
+              "WATCH_ONLY": report["WATCH_ONLY"],
+              "NO_ORDERS": report["NO_ORDERS"],
+              "validation_status": report["validation_status"],
+          }))
+          PY
+      - name: Archive gate and observation outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: luca-v10-scheduled-watchlist-${{ github.run_id }}
+          path: |
+            research/v10_rabbitstock/build_outputs/scheduled_guard.json
+            research/v10_rabbitstock/build_outputs/scheduled_live_watchlist.json
+            research/v10_rabbitstock/build_outputs/scheduled_live_watchlist.html
+          if-no-files-found: ignore
+          retention-days: 14
