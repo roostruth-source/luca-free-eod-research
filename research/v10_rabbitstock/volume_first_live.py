@@ -32,13 +32,27 @@ SAFETY = {"WATCH_ONLY": True, "NO_ORDERS": True, "validation_status": "NOT_VALID
 
 
 def collection_window(asof: datetime) -> tuple[datetime, datetime] | None:
+    """Return a completed-minute window during supported US extended sessions.
+
+    IEX minute bars are used only from 04:00-20:00 ET (premarket, regular,
+    after-hours). Overnight trading is deliberately excluded: this feed and
+    the current session model do not establish 23-hour coverage.
+    """
     if not isinstance(asof, datetime) or asof.tzinfo is None:
         raise ValueError("asof_timezone_required")
     local = asof.astimezone(ET)
-    if local.weekday() >= 5 or not (time(9, 36) <= local.time() <= time(16, 0)):
+    if local.weekday() >= 5:
+        return None
+    if time(4, 6) <= local.time() < time(9, 30):
+        session_start = time(4, 0)
+    elif time(9, 36) <= local.time() < time(16, 0):
+        session_start = time(9, 30)
+    elif time(16, 6) <= local.time() < time(20, 0):
+        session_start = time(16, 0)
+    else:
         return None
     completed = asof.astimezone(timezone.utc).replace(second=0, microsecond=0) - timedelta(minutes=1)
-    session_open = datetime.combine(local.date(), time(9, 30), tzinfo=ET).astimezone(timezone.utc)
+    session_open = datetime.combine(local.date(), session_start, tzinfo=ET).astimezone(timezone.utc)
     begin = max(session_open, completed - timedelta(minutes=LOOKBACK_MINUTES - 1))
     return begin, completed
 
