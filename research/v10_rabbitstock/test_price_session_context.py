@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 import unittest
 
-from price_session_context import (FRESH_PREMARKET, FRESH_REGULAR, PENDING,
+from price_session_context import (FRESH_AFTER_HOURS, FRESH_PREMARKET, FRESH_REGULAR, PENDING,
                                    classify, market_session)
 
 
@@ -41,6 +41,16 @@ class PriceSessionContextTests(unittest.TestCase):
         item = row()
         item["iex_quote_spread_pct"] = None
         self.assertEqual(classify(item, asof)["status"], PENDING)
+
+    def test_recent_after_hours_trade_and_quote_are_watch_only_fresh(self):
+        item = row("2026-11-19T21:04:00Z", "2026-11-19T21:04:30Z")
+        result = classify(item, datetime(2026, 11, 19, 21, 5, tzinfo=timezone.utc))
+        self.assertEqual(result["market_session"], "AFTER_HOURS")
+        self.assertEqual(result["status"], FRESH_AFTER_HOURS)
+        self.assertTrue(result["trade_fresh"])
+        self.assertTrue(result["quote_fresh"])
+        self.assertFalse(result["full_market_quote_verified"])
+        self.assertTrue(result["NO_ORDERS"])
 
     def test_after_hours_weekend_and_overnight_remain_blocked(self):
         self.assertEqual(market_session(datetime(2026, 11, 19, 22, tzinfo=timezone.utc)),
