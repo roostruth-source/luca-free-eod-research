@@ -16,6 +16,7 @@ ET = ZoneInfo("America/New_York")
 MAX_AGE_SECONDS = 600
 FRESH_REGULAR = "WATCH_ONLY_FRESH_IEX"
 FRESH_PREMARKET = "WATCH_ONLY_FRESH_IEX_PREMARKET"
+FRESH_AFTER_HOURS = "WATCH_ONLY_FRESH_IEX_AFTER_HOURS"
 PENDING = "PENDING_STALE_OR_MISSING"
 
 
@@ -67,6 +68,8 @@ def classify(row: dict, asof: datetime) -> dict:
         status = FRESH_REGULAR
     elif session == "PREMARKET" and trade_fresh and quote_fresh and valid_spread and band:
         status = FRESH_PREMARKET
+    elif session == "AFTER_HOURS" and trade_fresh and quote_fresh and valid_spread and band:
+        status = FRESH_AFTER_HOURS
     else:
         status = PENDING
 
