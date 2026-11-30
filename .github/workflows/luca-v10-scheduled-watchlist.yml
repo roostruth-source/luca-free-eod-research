@@ -64,7 +64,7 @@ jobs:
         run: |
           python scheduled_observation_guard.py --event-name "$EVENT_NAME" --ref-name "$REF_NAME" --approval "$APPROVAL" --previous-gate build_outputs/scheduled_guard.json --output build_outputs/scheduled_guard_recheck.json --github-output "$GITHUB_OUTPUT"
       - name: Collect one read-only V10 watchlist
-        if: steps.recheck.outputs.run_scan == 'true'
+        if: steps.recheck.outputs.run_scan == 'true' && github.run_attempt == 1
         env:
           ALPACA_KEY: ${{ secrets.ALPACA_API_KEY_ID }}
           ALPACA_SECRET: ${{ secrets.ALPACA_API_SECRET_KEY }}
@@ -74,7 +74,7 @@ jobs:
             --output build_outputs/scheduled_live_watchlist.json \
             --html-output build_outputs/scheduled_live_watchlist.html
       - name: Verify output remains watch-only
-        if: steps.recheck.outputs.run_scan == 'true'
+        if: steps.recheck.outputs.run_scan == 'true' && github.run_attempt == 1
         run: |
           python - <<'PY'
           import json
