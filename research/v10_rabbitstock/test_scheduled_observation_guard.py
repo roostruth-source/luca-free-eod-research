@@ -3,7 +3,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from scheduled_observation_guard import (
-    EXPECTED_APPROVAL, EXPECTED_BRANCHES, evaluate,
+    EXPECTED_APPROVAL, EXPECTED_BRANCHES, evaluate, recheck,
 )
 
 ET = ZoneInfo("America/New_York")
@@ -91,6 +91,16 @@ class ScheduledObservationGuardTests(unittest.TestCase):
         next_slot = self.check("2026-12-01T10:30:00-05:00")
         self.assertEqual(first["observation_slot_utc"], delayed["observation_slot_utc"])
         self.assertNotEqual(first["observation_slot_utc"], next_slot["observation_slot_utc"])
+
+    def test_recheck_preserves_slot_and_rejects_migration(self):
+        initial = self.check("2026-12-01T10:15:00-05:00")
+        same = self.check("2026-12-01T10:19:00-05:00")
+        later = self.check("2026-12-01T10:30:00-05:00")
+        self.assertTrue(recheck(initial, same)["run_scan"])
+        self.assertFalse(recheck(initial, later)["run_scan"])
+        self.assertIn("RECHECK_CHANGED_OBSERVATION_SLOT_UTC", recheck(initial, later)["reasons"])
+        blocked = self.check("2026-12-01T10:14:00-05:00")
+        self.assertFalse(recheck(blocked, initial)["run_scan"])
 
     def test_unknown_calendar_year_fails_closed(self):
         result = self.check("2029-12-03T10:15:00-05:00")
