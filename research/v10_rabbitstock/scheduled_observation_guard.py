@@ -52,6 +52,9 @@ def evaluate(now: datetime, event_name: str, ref_name: str,
     else:
         reasons.append("OUTSIDE_SUPPORTED_IEX_COLLECTION_WINDOW")
 
+    # Stable UTC slot identity for downstream observation deduplication.
+    utc = now.astimezone(timezone.utc)
+    slot = utc.replace(minute=(utc.minute // 15) * 15, second=0, microsecond=0)
     allowed = not reasons
     return {
         "schema_version": "LUCA_V10_SCHEDULE_GUARD_1",
@@ -63,6 +66,7 @@ def evaluate(now: datetime, event_name: str, ref_name: str,
         "market_session": session,
         "branch": ref_name,
         "cadence_minutes": 15,
+        "observation_slot_utc": slot.isoformat(),
         "schedule_delay_tolerance_minutes": 5,
         "calendar_year": local.year,
         "calendar_source_status": "NYSE_2026_2028_KNOWN_CLOSURES_ONLY",
