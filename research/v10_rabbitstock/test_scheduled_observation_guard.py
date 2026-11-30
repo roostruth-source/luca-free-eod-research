@@ -85,6 +85,13 @@ class ScheduledObservationGuardTests(unittest.TestCase):
         self.assertFalse(result["run_scan"])
         self.assertIn("NOT_A_SCHEDULED_15_MINUTE_SLOT", result["reasons"])
 
+    def test_observation_slot_is_stable_across_delay_and_timezone(self):
+        first = self.check("2026-12-01T10:15:00-05:00")
+        delayed = self.check("2026-12-01T15:20:00+00:00")
+        next_slot = self.check("2026-12-01T10:30:00-05:00")
+        self.assertEqual(first["observation_slot_utc"], delayed["observation_slot_utc"])
+        self.assertNotEqual(first["observation_slot_utc"], next_slot["observation_slot_utc"])
+
     def test_unknown_calendar_year_fails_closed(self):
         result = self.check("2029-12-03T10:15:00-05:00")
         self.assertFalse(result["run_scan"])
