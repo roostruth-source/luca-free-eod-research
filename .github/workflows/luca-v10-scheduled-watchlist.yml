@@ -62,7 +62,7 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           APPROVAL: ${{ inputs.approval }}
         run: |
-          python scheduled_observation_guard.py --event-name "$EVENT_NAME" --ref-name "$REF_NAME" --approval "$APPROVAL" --output build_outputs/scheduled_guard_recheck.json --github-output "$GITHUB_OUTPUT"
+          python scheduled_observation_guard.py --event-name "$EVENT_NAME" --ref-name "$REF_NAME" --approval "$APPROVAL" --previous-gate build_outputs/scheduled_guard.json --output build_outputs/scheduled_guard_recheck.json --github-output "$GITHUB_OUTPUT"
       - name: Collect one read-only V10 watchlist
         if: steps.recheck.outputs.run_scan == 'true'
         env:
