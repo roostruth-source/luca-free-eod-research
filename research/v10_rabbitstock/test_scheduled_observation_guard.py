@@ -75,8 +75,13 @@ class ScheduledObservationGuardTests(unittest.TestCase):
             event="workflow_dispatch",
             approval=EXPECTED_APPROVAL)["run_scan"])
 
+    def test_schedule_accepts_bounded_startup_delay(self):
+        for minute in (15, 17, 20):
+            self.assertTrue(self.check(f"2026-12-01T10:{minute}:00-05:00")["run_scan"])
+        self.assertFalse(self.check("2026-12-01T20:02:00-05:00")["run_scan"])
+
     def test_schedule_must_align_to_15_minute_slot(self):
-        result = self.check("2026-12-01T10:17:00-05:00")
+        result = self.check("2026-12-01T10:21:00-05:00")
         self.assertFalse(result["run_scan"])
         self.assertIn("NOT_A_SCHEDULED_15_MINUTE_SLOT", result["reasons"])
 
