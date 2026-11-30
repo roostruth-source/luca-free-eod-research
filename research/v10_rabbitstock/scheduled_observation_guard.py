@@ -76,6 +76,18 @@ def evaluate(now: datetime, event_name: str, ref_name: str,
     }
 
 
+def recheck(previous: dict, current: dict) -> dict:
+    """Never migrate a scheduled observation into a different slot or session."""
+    reasons = list(current["reasons"])
+    if not previous.get("run_scan"):
+        reasons.append("INITIAL_GATE_BLOCKED")
+    for key in ("observation_slot_utc", "market_session", "branch"):
+        if previous.get(key) != current.get(key):
+            reasons.append("RECHECK_CHANGED_" + key.upper())
+    return {**current, "reasons": reasons, "run_scan": not reasons,
+            "decision": "SKIP_NO_MARKET_REQUEST" if reasons else "RUN_READ_ONLY_SCAN"}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--now")
@@ -84,10 +96,13 @@ def main() -> int:
     parser.add_argument("--approval", default="")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--github-output", type=Path)
+    parser.add_argument("--previous-gate", type=Path)
     args = parser.parse_args()
     now = (datetime.fromisoformat(args.now.replace("Z", "+00:00"))
            if args.now else datetime.now(timezone.utc))
     result = evaluate(now, args.event_name, args.ref_name, args.approval)
+    if args.previous_gate:
+        result = recheck(json.loads(args.previous_gate.read_text()), result)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     if args.github_output:
