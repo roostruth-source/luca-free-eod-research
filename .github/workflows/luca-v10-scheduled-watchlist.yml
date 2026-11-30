@@ -36,10 +36,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run offline safety tests before any market request
-        run: |
-          python -m unittest discover -v
-          python ../v03_stage24/test_auto_enrich_iex.py
       - name: Gate by New York session, branch, calendar and cadence
         id: gate
         env:
@@ -53,8 +49,22 @@ jobs:
             --approval "$APPROVAL" \
             --output build_outputs/scheduled_guard.json \
             --github-output "$GITHUB_OUTPUT"
-      - name: Collect one read-only V10 watchlist
+      - name: Run offline safety tests before any market request
         if: steps.gate.outputs.run_scan == 'true'
+        run: |
+          python -m unittest discover -v
+          python ../v03_stage24/test_auto_enrich_iex.py
+      - name: Recheck session after safety tests
+        if: steps.gate.outputs.run_scan == 'true'
+        id: recheck
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          APPROVAL: ${{ inputs.approval }}
+        run: |
+          python scheduled_observation_guard.py --event-name "$EVENT_NAME" --ref-name "$REF_NAME" --approval "$APPROVAL" --output build_outputs/scheduled_guard_recheck.json --github-output "$GITHUB_OUTPUT"
+      - name: Collect one read-only V10 watchlist
+        if: steps.recheck.outputs.run_scan == 'true'
         env:
           ALPACA_KEY: ${{ secrets.ALPACA_API_KEY_ID }}
           ALPACA_SECRET: ${{ secrets.ALPACA_API_SECRET_KEY }}
@@ -64,7 +74,7 @@ jobs:
             --output build_outputs/scheduled_live_watchlist.json \
             --html-output build_outputs/scheduled_live_watchlist.html
       - name: Verify output remains watch-only
-        if: steps.gate.outputs.run_scan == 'true'
+        if: steps.recheck.outputs.run_scan == 'true'
         run: |
           python - <<'PY'
           import json
@@ -90,6 +100,7 @@ jobs:
           name: luca-v10-scheduled-watchlist-${{ github.run_id }}
           path: |
             research/v10_rabbitstock/build_outputs/scheduled_guard.json
+            research/v10_rabbitstock/build_outputs/scheduled_guard_recheck.json
             research/v10_rabbitstock/build_outputs/scheduled_live_watchlist.json
             research/v10_rabbitstock/build_outputs/scheduled_live_watchlist.html
           if-no-files-found: ignore
