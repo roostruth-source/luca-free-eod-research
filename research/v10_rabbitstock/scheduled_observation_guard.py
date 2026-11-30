@@ -32,7 +32,8 @@ def evaluate(now: datetime, event_name: str, ref_name: str,
         reasons.append("WRONG_RESEARCH_BRANCH")
     if event_name == "workflow_dispatch" and approval != EXPECTED_APPROVAL:
         reasons.append("MANUAL_APPROVAL_REQUIRED")
-    if event_name == "schedule" and local.minute not in {0, 15, 30, 45}:
+    # Allow up to five minutes of runner startup delay; session checks still use actual time.
+    if event_name == "schedule" and local.minute % 15 > 5:
         reasons.append("NOT_A_SCHEDULED_15_MINUTE_SLOT")
     if local.year not in SUPPORTED_NYSE_CALENDAR_YEARS:
         reasons.append("NYSE_CALENDAR_YEAR_NOT_SUPPORTED")
@@ -62,6 +63,7 @@ def evaluate(now: datetime, event_name: str, ref_name: str,
         "market_session": session,
         "branch": ref_name,
         "cadence_minutes": 15,
+        "schedule_delay_tolerance_minutes": 5,
         "calendar_year": local.year,
         "calendar_source_status": "NYSE_2026_2028_KNOWN_CLOSURES_ONLY",
         "WATCH_ONLY": True,
