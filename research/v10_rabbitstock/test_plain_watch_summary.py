@@ -4,6 +4,19 @@ from run_live_research import plain_watch_summary
 
 
 class PlainWatchSummaryTests(unittest.TestCase):
+    def test_candidate_specific_reasons_and_hold(self):
+        result = plain_watch_summary({
+            "priority_reasons": [{"ko": "거래량 상위 3위"}],
+            "research_priority_label": "HOLD_SEC_SUPPLY_RISK",
+            "research_priority_ko": "SEC 희석 위험 보류",
+            "risk_flags": ["WIDE_IEX_SPREAD"],
+        })
+        self.assertIn("거래량 상위 3위", result)
+        self.assertIn("보류 이유: SEC 희석 위험 보류", result)
+        self.assertIn("Spread(매수·매도 호가 차이)", result)
+        self.assertIn("급등 전 신호로 검증된 것은 아닙니다", result)
+        self.assertNotIn("거래량 상위 3위", plain_watch_summary({}))
+
     def test_missing_evidence_is_not_clearance(self):
         result = plain_watch_summary({})
         self.assertIn("Float(유통주식 수)", result)
