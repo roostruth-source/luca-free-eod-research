@@ -60,6 +60,18 @@ class ScheduledObservationGuardTests(unittest.TestCase):
         self.assertTrue(regular["run_scan"])
         self.assertFalse(gap["run_scan"])
 
+    def test_early_close_unverified_after_hours_is_blocked(self):
+        result = self.check("2026-11-27T16:15:00-05:00")
+        self.assertFalse(result["run_scan"])
+        self.assertIn("EARLY_CLOSE_EXTENDED_FEED_UNVERIFIED", result["reasons"])
+        self.assertIn("건너뜀", result["decision_ko"])
+
+    def test_korean_decision_matches_recheck(self):
+        initial = self.check("2026-12-01T10:15:00-05:00")
+        later = self.check("2026-12-01T10:30:00-05:00")
+        self.assertIn("허용", initial["decision_ko"])
+        self.assertIn("건너뜀", recheck(initial, later)["decision_ko"])
+
     def test_wrong_branch_event_or_manual_approval_is_blocked(self):
         self.assertTrue(self.check(
             "2026-12-01T10:15:00-05:00", branch="main")["run_scan"])
