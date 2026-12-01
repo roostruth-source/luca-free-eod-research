@@ -71,6 +71,32 @@ def fetch_filing(url: str, user_agent: str = "", opener=None) -> str:
     return raw.decode("utf-8", errors="replace")
 
 
+
+PRICE_PATTERNS = {
+    "EXERCISE_PRICE_MENTION": re.compile(r"\bexercise price\s+(?:of|equal to)\s+\$\s*(\d{1,5}(?:\.\d{1,8})?)\s+per share\b", re.I),
+    "CONVERSION_PRICE_MENTION": re.compile(r"\bconversion price\s+(?:of|equal to)\s+\$\s*(\d{1,5}(?:\.\d{1,8})?)\s+per share\b", re.I),
+}
+
+
+def price_mentions(visible: str) -> list[dict]:
+    """Text leads only: never infer instrument identity or current terms."""
+    leads = []
+    for kind, pattern in PRICE_PATTERNS.items():
+        for match in pattern.finditer(visible):
+            if float(match.group(1)) <= 0:
+                continue
+            leads.append({
+                "kind": kind, "mentioned_price_usd": match.group(1),
+                "context": visible[max(0, match.start()-180):match.end()+180],
+                "price_verified": False, "active_verified": False,
+                "status": "TEXT_MENTION_ONLY",
+                "ko": "공시에 나온 가격 후보. 계약 종류, 현재 효력 및 가격 변경 여부 확인 필요.",
+            })
+            if len(leads) >= 20:
+                return leads
+    return leads
+
+
 def review_text(document: str, url: str) -> dict:
     if not ARCHIVE_URL.fullmatch(url):
         raise ValueError("sec_archive_url_not_allowed")
@@ -88,6 +114,7 @@ def review_text(document: str, url: str) -> dict:
     return {
         "source_url": url,
         "matched_terms": matches,
+        "price_mentions": price_mentions(visible),
         "status": "TEXT_TERMS_REQUIRE_HUMAN_REVIEW" if matches else "NO_TERMS_FOUND_NOT_CLEARED",
         "supply_clearance": False,
         "NO_ORDERS": True,
