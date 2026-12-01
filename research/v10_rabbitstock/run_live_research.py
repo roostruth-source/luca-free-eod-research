@@ -453,6 +453,7 @@ def render_html(report: dict) -> str:
                           for item in row["priority_reasons"])
         risks = ", ".join(row["risk_flags"])
         plain_summary = plain_watch_summary(row)
+        price_map_html = "".join("<li>" + escape(item["code"]) + ": 가격·수량 미확인 · " + escape(item["required_terms_ko"]) + " 확인 필요</li>" for item in os_context.get("price_map", []))
         lines.append("<article class='" + css + "'><div class='rank'>관찰 순위 #"
                      + str(row["research_priority_rank"]) + "</div><h2>"
                      + escape(row["ticker"]) + "</h2><div class='score'>"
@@ -492,7 +493,9 @@ def render_html(report: dict) -> str:
                      + escape(os_text)
                      + " · Float(유통주식 수): 공식값 미확인"
                      + "</p><p><strong>쉬운 종합 판단:</strong> " + escape(plain_summary)
-                     + "</p><p class='risk'>주의: " + escape(risks)
+                     + "</p><p><strong>희석 가격 확인표</strong> — " + escape(os_context.get("price_map_ko", "계약 가격 미확인")) + "</p>"
+                     + ("<ul>" + price_map_html + "</ul>" if price_map_html else "<p>확인된 가격 없음. 희석 위험 없음으로 해석 금지.</p>")
+                     + "<p class='risk'>주의: " + escape(risks)
                      + "</p><small>이 점수는 관찰 순서이며 매수 점수가 아닙니다.</small></article>")
     lines.append("<p>스크리너 일부 후보만 다룹니다. 공시 키워드는 계약 조건·현재 잔여 수량의 확정 근거가 아닙니다.</p></main></html>")
     return "\n".join(lines)
