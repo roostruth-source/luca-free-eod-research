@@ -252,7 +252,10 @@ def assemble(triage: dict, asof: datetime, fetcher=fetch_filing, delay=0.22) -> 
                 "companyfacts_os_rejections"):
         if key in triage:
             report[key] = triage[key]
-    return prioritize(report)
+    report = prioritize(report)
+    for row in report["rows"]:
+        row["plain_watch_summary_ko"] = plain_watch_summary(row)
+    return report
 
 
 def collect(key: str, secret: str, now: datetime | None = None,
