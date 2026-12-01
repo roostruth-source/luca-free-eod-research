@@ -382,6 +382,17 @@ def collect(key: str, secret: str, now: datetime | None = None,
 def plain_watch_summary(row: dict) -> str:
     """Explain evidence limits without turning a research rank into a buy signal."""
     parts = ["관찰 순위는 추가 조사 순서이며 상승 확률이나 매수 추천이 아닙니다."]
+    observed = [item["ko"] for item in row.get("priority_reasons", [])
+                if isinstance(item, dict) and isinstance(item.get("ko"), str)]
+    if observed:
+        parts.append("관찰 이유: " + " / ".join(observed) + ". 급등 전 신호로 검증된 것은 아닙니다.")
+    else:
+        parts.append("현재 우선 관찰할 만한 확인된 특징이 부족합니다.")
+    label = row.get("research_priority_label", "")
+    if label.startswith("HOLD_"):
+        parts.append("보류 이유: " + row.get("research_priority_ko", "추가 확인 필요") + ".")
+    if "WIDE_IEX_SPREAD" in row.get("risk_flags", []):
+        parts.append("Spread(매수·매도 호가 차이)가 커서 사고 바로 팔면 손실이 커질 수 있습니다.")
     if row.get("float_verified") is not True:
         parts.append("Float(유통주식 수)가 확인되지 않아 적은 물량으로 급등할 구조인지 아직 모릅니다.")
     if row.get("supply_clearance") is not True:
