@@ -176,6 +176,13 @@ def build(review_filings: list[dict], unreviewed_filings: int,
         "status": status,
         "dilution_risk_detected": risk,
         "signals": signals,
+        "price_mentions": [
+            {**lead, "source_url": review["source_url"],
+             "accepted_at_utc": review["accepted_at_utc"],
+             "price_verified": False, "active_verified": False}
+            for review in review_filings
+            for lead in review.get("price_mentions", [])[:20]
+        ],
         "price_map_status": "CONTRACT_TERMS_UNVERIFIED",
         "price_map_ko": "실제 계약 가격과 남은 발행 수량은 아직 확인되지 않았습니다.",
         "price_map": [
