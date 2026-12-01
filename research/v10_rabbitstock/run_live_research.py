@@ -379,6 +379,15 @@ def collect(key: str, secret: str, now: datetime | None = None,
     return assemble(attach_candidate_context(result, selected), now, fetcher, delay)
 
 
+SUPPLY_EXPLANATIONS_KO = {
+    "ATM": "ATM(시장가 신주 발행): 회사가 시장에 주식을 수시로 팔 수 있는 계약인지 확인 필요.",
+    "ELOC": "ELOC(주식매입 약정): 자금 제공자에게 주식을 넘기는 조건과 할인율 확인 필요.",
+    "CB": "CB(전환사채): 빚을 주식으로 바꾸는 가격과 변동 전환 조건 확인 필요.",
+    "WARRANT": "Warrant(신주인수권): 새 주식을 받을 수 있는 행사가격과 남은 수량 확인 필요.",
+    "SHELF": "Shelf(일괄등록): 향후 증권 발행을 위한 등록이며 즉시 매각을 뜻하지 않음.",
+}
+
+
 def plain_watch_summary(row: dict) -> str:
     """Explain evidence limits without turning a research rank into a buy signal."""
     parts = ["관찰 순위는 추가 조사 순서이며 상승 확률이나 매수 추천이 아닙니다."]
@@ -397,6 +406,16 @@ def plain_watch_summary(row: dict) -> str:
         parts.append("Float(유통주식 수)가 확인되지 않아 적은 물량으로 급등할 구조인지 아직 모릅니다.")
     if row.get("supply_clearance") is not True:
         parts.append("Dilution(새 주식이 시장에 나올 위험)이 해소됐는지 확인되지 않았습니다.")
+    supply = row.get("sec_supply_context", {})
+    codes = dict.fromkeys(item.get("code") for item in supply.get("signals", [])
+                          if isinstance(item, dict) and isinstance(item.get("code"), str))
+    for code in codes:
+        if code in SUPPLY_EXPLANATIONS_KO:
+            parts.append(SUPPLY_EXPLANATIONS_KO[code])
+    if codes:
+        parts.append("공시 단어 발견은 현재 계약 활성화나 실제 발행의 증거가 아닙니다. 희석 가격과 잔여 수량은 별도 검증 필요.")
+    else:
+        parts.append("희석 관련 단어가 발견되지 않았더라도 희석 위험이 없다는 뜻은 아닙니다.")
     parts.append("IEX(미국 일부 거래소 시세)만 사용하므로 전체 시장 거래량과 호가는 별도 확인이 필요합니다.")
     return " ".join(parts)
 
