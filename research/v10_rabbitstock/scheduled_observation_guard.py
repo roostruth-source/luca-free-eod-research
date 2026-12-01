@@ -49,6 +49,8 @@ def evaluate(now: datetime, event_name: str, ref_name: str,
         session = "REGULAR"
     elif 16 * 60 + 6 <= minute < 20 * 60:
         session = "AFTER_HOURS"
+        if local.date() in NYSE_EARLY_EQUITY_CLOSES:
+            reasons.append("EARLY_CLOSE_EXTENDED_FEED_UNVERIFIED")
     else:
         reasons.append("OUTSIDE_SUPPORTED_IEX_COLLECTION_WINDOW")
 
@@ -61,6 +63,7 @@ def evaluate(now: datetime, event_name: str, ref_name: str,
         "run_scan": allowed,
         "decision": "RUN_READ_ONLY_SCAN" if allowed else "SKIP_NO_MARKET_REQUEST",
         "reasons": reasons,
+        "decision_ko": "관찰용 종목 탐색 허용 (자동주문 금지)" if allowed else "안전 조건 미충족으로 종목 탐색 건너뜀",
         "checked_at_utc": now.astimezone(timezone.utc).isoformat(),
         "new_york_time": local.isoformat(),
         "market_session": session,
@@ -85,7 +88,8 @@ def recheck(previous: dict, current: dict) -> dict:
         if previous.get(key) != current.get(key):
             reasons.append("RECHECK_CHANGED_" + key.upper())
     return {**current, "reasons": reasons, "run_scan": not reasons,
-            "decision": "SKIP_NO_MARKET_REQUEST" if reasons else "RUN_READ_ONLY_SCAN"}
+            "decision": "SKIP_NO_MARKET_REQUEST" if reasons else "RUN_READ_ONLY_SCAN",
+            "decision_ko": "안전 조건 미충족으로 종목 탐색 건너뜀" if reasons else "관찰용 종목 탐색 허용 (자동주문 금지)"}
 
 
 def main() -> int:
