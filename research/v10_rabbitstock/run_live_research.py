@@ -420,6 +420,22 @@ def plain_watch_summary(row: dict) -> str:
     return " ".join(parts)
 
 
+def render_price_mentions(supply: dict) -> str:
+    labels = {"EXERCISE_PRICE_MENTION": "Exercise Price(행사가격)",
+              "CONVERSION_PRICE_MENTION": "Conversion Price(전환가격)"}
+    items = []
+    for lead in supply.get("price_mentions", [])[:40]:
+        label = labels.get(lead.get("kind"), "가격 후보")
+        items.append("<li>" + escape(label) + " $" +
+                     escape(str(lead.get("mentioned_price_usd", "미확인"))) +
+                     " · 현재 효력 미확인<br>공시 접수: " +
+                     escape(str(lead.get("accepted_at_utc", "미확인"))) +
+                     "<br>원문 주소: " + escape(str(lead.get("source_url", ""))) +
+                     "<br>원문 일부: " + escape(str(lead.get("context", ""))) + "</li>")
+    return ("<p><strong>공시 가격 후보 (미검증)</strong> — 가격 변경, 계약 종료, 역분할 및 남은 수량 확인 필요.</p><ul>"
+            + "".join(items) + "</ul>") if items else "<p>가격 후보 미발견. 희석 위험 없음으로 해석 금지.</p>"
+
+
 def render_html(report: dict) -> str:
     lines = ["<!doctype html><html lang='ko'><meta charset='utf-8'>",
              "<meta name='viewport' content='width=device-width, initial-scale=1'>",
@@ -495,6 +511,7 @@ def render_html(report: dict) -> str:
                      + "</p><p><strong>쉬운 종합 판단:</strong> " + escape(plain_summary)
                      + "</p><p><strong>희석 가격 확인표</strong> — " + escape(os_context.get("price_map_ko", "계약 가격 미확인")) + "</p>"
                      + ("<ul>" + price_map_html + "</ul>" if price_map_html else "<p>확인된 가격 없음. 희석 위험 없음으로 해석 금지.</p>")
+                     + render_price_mentions(os_context)
                      + "<p class='risk'>주의: " + escape(risks)
                      + "</p><small>이 점수는 관찰 순서이며 매수 점수가 아닙니다.</small></article>")
     lines.append("<p>스크리너 일부 후보만 다룹니다. 공시 키워드는 계약 조건·현재 잔여 수량의 확정 근거가 아닙니다.</p></main></html>")
