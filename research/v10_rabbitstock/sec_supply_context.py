@@ -176,6 +176,33 @@ def build(review_filings: list[dict], unreviewed_filings: int,
         "status": status,
         "dilution_risk_detected": risk,
         "signals": signals,
+        "price_mentions": [
+            {**lead, "source_url": review["source_url"],
+             "accepted_at_utc": review["accepted_at_utc"],
+             "price_verified": False, "active_verified": False}
+            for review in review_filings
+            for lead in review.get("price_mentions", [])[:20]
+        ],
+        "price_map_status": "CONTRACT_TERMS_UNVERIFIED",
+        "price_map_ko": "실제 계약 가격과 남은 발행 수량은 아직 확인되지 않았습니다.",
+        "price_map": [
+            {
+                "code": code,
+                "price_usd": None,
+                "remaining_shares": None,
+                "active_verified": False,
+                "price_verified": False,
+                "required_terms_ko": {
+                    "ATM": "시장가 매각 조건, 남은 발행 가능 금액",
+                    "ELOC": "매입 가격 공식, 할인율, 남은 약정 금액",
+                    "CB": "전환가격, 가격 조정 조건, 남은 원금",
+                    "WARRANT": "행사가격, 행사 조건, 남은 수량",
+                    "SHELF": "등록 효력, 실제 발행 계약 및 잔여 한도",
+                }[code],
+                "source_urls": sorted({s["source_url"] for s in signals if s["code"] == code}),
+            }
+            for code in dict.fromkeys(s["code"] for s in signals)
+        ],
         "reviewed_documents": completed,
         "unavailable_documents": unavailable,
         "unreviewed_filings": unreviewed_filings,

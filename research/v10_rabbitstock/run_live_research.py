@@ -252,7 +252,10 @@ def assemble(triage: dict, asof: datetime, fetcher=fetch_filing, delay=0.22) -> 
                 "companyfacts_os_rejections"):
         if key in triage:
             report[key] = triage[key]
-    return prioritize(report)
+    report = prioritize(report)
+    for row in report["rows"]:
+        row["plain_watch_summary_ko"] = plain_watch_summary(row)
+    return report
 
 
 def collect(key: str, secret: str, now: datetime | None = None,
@@ -376,6 +379,63 @@ def collect(key: str, secret: str, now: datetime | None = None,
     return assemble(attach_candidate_context(result, selected), now, fetcher, delay)
 
 
+SUPPLY_EXPLANATIONS_KO = {
+    "ATM": "ATM(시장가 신주 발행): 회사가 시장에 주식을 수시로 팔 수 있는 계약인지 확인 필요.",
+    "ELOC": "ELOC(주식매입 약정): 자금 제공자에게 주식을 넘기는 조건과 할인율 확인 필요.",
+    "CB": "CB(전환사채): 빚을 주식으로 바꾸는 가격과 변동 전환 조건 확인 필요.",
+    "WARRANT": "Warrant(신주인수권): 새 주식을 받을 수 있는 행사가격과 남은 수량 확인 필요.",
+    "SHELF": "Shelf(일괄등록): 향후 증권 발행을 위한 등록이며 즉시 매각을 뜻하지 않음.",
+}
+
+
+def plain_watch_summary(row: dict) -> str:
+    """Explain evidence limits without turning a research rank into a buy signal."""
+    parts = ["관찰 순위는 추가 조사 순서이며 상승 확률이나 매수 추천이 아닙니다."]
+    observed = [item["ko"] for item in row.get("priority_reasons", [])
+                if isinstance(item, dict) and isinstance(item.get("ko"), str)]
+    if observed:
+        parts.append("관찰 이유: " + " / ".join(observed) + ". 급등 전 신호로 검증된 것은 아닙니다.")
+    else:
+        parts.append("현재 우선 관찰할 만한 확인된 특징이 부족합니다.")
+    label = row.get("research_priority_label", "")
+    if label.startswith("HOLD_"):
+        parts.append("보류 이유: " + row.get("research_priority_ko", "추가 확인 필요") + ".")
+    if "WIDE_IEX_SPREAD" in row.get("risk_flags", []):
+        parts.append("Spread(매수·매도 호가 차이)가 커서 사고 바로 팔면 손실이 커질 수 있습니다.")
+    if row.get("float_verified") is not True:
+        parts.append("Float(유통주식 수)가 확인되지 않아 적은 물량으로 급등할 구조인지 아직 모릅니다.")
+    if row.get("supply_clearance") is not True:
+        parts.append("Dilution(새 주식이 시장에 나올 위험)이 해소됐는지 확인되지 않았습니다.")
+    supply = row.get("sec_supply_context", {})
+    codes = dict.fromkeys(item.get("code") for item in supply.get("signals", [])
+                          if isinstance(item, dict) and isinstance(item.get("code"), str))
+    for code in codes:
+        if code in SUPPLY_EXPLANATIONS_KO:
+            parts.append(SUPPLY_EXPLANATIONS_KO[code])
+    if codes:
+        parts.append("공시 단어 발견은 현재 계약 활성화나 실제 발행의 증거가 아닙니다. 희석 가격과 잔여 수량은 별도 검증 필요.")
+    else:
+        parts.append("희석 관련 단어가 발견되지 않았더라도 희석 위험이 없다는 뜻은 아닙니다.")
+    parts.append("IEX(미국 일부 거래소 시세)만 사용하므로 전체 시장 거래량과 호가는 별도 확인이 필요합니다.")
+    return " ".join(parts)
+
+
+def render_price_mentions(supply: dict) -> str:
+    labels = {"EXERCISE_PRICE_MENTION": "Exercise Price(행사가격)",
+              "CONVERSION_PRICE_MENTION": "Conversion Price(전환가격)"}
+    items = []
+    for lead in supply.get("price_mentions", [])[:40]:
+        label = labels.get(lead.get("kind"), "가격 후보")
+        items.append("<li>" + escape(label) + " $" +
+                     escape(str(lead.get("mentioned_price_usd", "미확인"))) +
+                     " · 현재 효력 미확인<br>공시 접수: " +
+                     escape(str(lead.get("accepted_at_utc", "미확인"))) +
+                     "<br>원문 주소: " + escape(str(lead.get("source_url", ""))) +
+                     "<br>원문 일부: " + escape(str(lead.get("context", ""))) + "</li>")
+    return ("<p><strong>공시 가격 후보 (미검증)</strong> — 가격 변경, 계약 종료, 역분할 및 남은 수량 확인 필요.</p><ul>"
+            + "".join(items) + "</ul>") if items else "<p>가격 후보 미발견. 희석 위험 없음으로 해석 금지.</p>"
+
+
 def render_html(report: dict) -> str:
     lines = ["<!doctype html><html lang='ko'><meta charset='utf-8'>",
              "<meta name='viewport' content='width=device-width, initial-scale=1'>",
@@ -408,6 +468,8 @@ def render_html(report: dict) -> str:
         reasons = "".join("<span class='tag'>" + escape(item["ko"]) + "</span>"
                           for item in row["priority_reasons"])
         risks = ", ".join(row["risk_flags"])
+        plain_summary = plain_watch_summary(row)
+        price_map_html = "".join("<li>" + escape(item["code"]) + ": 가격·수량 미확인 · " + escape(item["required_terms_ko"]) + " 확인 필요</li>" for item in os_context.get("price_map", []))
         lines.append("<article class='" + css + "'><div class='rank'>관찰 순위 #"
                      + str(row["research_priority_rank"]) + "</div><h2>"
                      + escape(row["ticker"]) + "</h2><div class='score'>"
@@ -423,12 +485,12 @@ def render_html(report: dict) -> str:
                      + escape(row["security_scope"].get("financial_status_ko", "미확인"))
                      + " (" + escape(row["security_scope"].get(
                          "financial_status_label", "UNVERIFIED")) + ")"
-                     + "<br>Volume-First: "
+                     + "<br>Volume-First(거래량 변화 먼저 확인): "
                      + escape(row["volume_first_context"].get("status", "미확인"))
                      + "<br>연구 경로: " + escape(row.get("detector_profile", "NASDAQ_7_0"))
                      + " · " + escape(row["issuer_region_context"].get(
                          "status", "미확인"))
-                     + "<br>SEC: " + escape(row["sec_status"])
+                     + "<br>SEC(미국 증권거래위원회 공시): " + escape(row["sec_status"])
                      + "<br>공시 키워드: "
                      + escape(", ".join(terms) or "확인 없음/미확인")
                      + "<br>역분할·상장통지: "
@@ -446,7 +508,11 @@ def render_html(report: dict) -> str:
                      + "<br>OS(발행주식 수): "
                      + escape(os_text)
                      + " · Float(유통주식 수): 공식값 미확인"
-                     + "</p><p class='risk'>주의: " + escape(risks)
+                     + "</p><p><strong>쉬운 종합 판단:</strong> " + escape(plain_summary)
+                     + "</p><p><strong>희석 가격 확인표</strong> — " + escape(os_context.get("price_map_ko", "계약 가격 미확인")) + "</p>"
+                     + ("<ul>" + price_map_html + "</ul>" if price_map_html else "<p>확인된 가격 없음. 희석 위험 없음으로 해석 금지.</p>")
+                     + render_price_mentions(os_context)
+                     + "<p class='risk'>주의: " + escape(risks)
                      + "</p><small>이 점수는 관찰 순서이며 매수 점수가 아닙니다.</small></article>")
     lines.append("<p>스크리너 일부 후보만 다룹니다. 공시 키워드는 계약 조건·현재 잔여 수량의 확정 근거가 아닙니다.</p></main></html>")
     return "\n".join(lines)

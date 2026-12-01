@@ -12,6 +12,7 @@ on:
   pull_request:
     branches:
       - research/v10-rabbitstock-eval
+      - feature/v10-extended-session-volume-context
     paths:
       - "research/v10_rabbitstock/**"
       - "research/v03_stage24/auto_enrich_iex.py"
