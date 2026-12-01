@@ -17,6 +17,19 @@ class PlainWatchSummaryTests(unittest.TestCase):
         self.assertIn("급등 전 신호로 검증된 것은 아닙니다", result)
         self.assertNotIn("거래량 상위 3위", plain_watch_summary({}))
 
+    def test_supply_mechanisms_are_distinct_and_not_active_claims(self):
+        for code, term in (("ATM", "시장가 신주 발행"), ("ELOC", "주식매입 약정"),
+                           ("CB", "전환사채"), ("WARRANT", "신주인수권"),
+                           ("SHELF", "일괄등록")):
+            result = plain_watch_summary({"sec_supply_context": {
+                "signals": [{"code": code}, {"code": code}]}})
+            self.assertEqual(result.count(term), 1)
+            self.assertIn("실제 발행의 증거가 아닙니다", result)
+            self.assertIn("잔여 수량은 별도 검증 필요", result)
+
+    def test_no_supply_terms_does_not_mean_safe(self):
+        self.assertIn("희석 위험이 없다는 뜻은 아닙니다", plain_watch_summary({}))
+
     def test_missing_evidence_is_not_clearance(self):
         result = plain_watch_summary({})
         self.assertIn("Float(유통주식 수)", result)
