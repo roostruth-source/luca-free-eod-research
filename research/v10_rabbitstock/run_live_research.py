@@ -376,6 +376,17 @@ def collect(key: str, secret: str, now: datetime | None = None,
     return assemble(attach_candidate_context(result, selected), now, fetcher, delay)
 
 
+def plain_watch_summary(row: dict) -> str:
+    """Explain evidence limits without turning a research rank into a buy signal."""
+    parts = ["관찰 순위는 추가 조사 순서이며 상승 확률이나 매수 추천이 아닙니다."]
+    if row.get("float_verified") is not True:
+        parts.append("Float(유통주식 수)가 확인되지 않아 적은 물량으로 급등할 구조인지 아직 모릅니다.")
+    if row.get("supply_clearance") is not True:
+        parts.append("Dilution(새 주식이 시장에 나올 위험)이 해소됐는지 확인되지 않았습니다.")
+    parts.append("IEX(미국 일부 거래소 시세)만 사용하므로 전체 시장 거래량과 호가는 별도 확인이 필요합니다.")
+    return " ".join(parts)
+
+
 def render_html(report: dict) -> str:
     lines = ["<!doctype html><html lang='ko'><meta charset='utf-8'>",
              "<meta name='viewport' content='width=device-width, initial-scale=1'>",
@@ -408,6 +419,7 @@ def render_html(report: dict) -> str:
         reasons = "".join("<span class='tag'>" + escape(item["ko"]) + "</span>"
                           for item in row["priority_reasons"])
         risks = ", ".join(row["risk_flags"])
+        plain_summary = plain_watch_summary(row)
         lines.append("<article class='" + css + "'><div class='rank'>관찰 순위 #"
                      + str(row["research_priority_rank"]) + "</div><h2>"
                      + escape(row["ticker"]) + "</h2><div class='score'>"
@@ -423,12 +435,12 @@ def render_html(report: dict) -> str:
                      + escape(row["security_scope"].get("financial_status_ko", "미확인"))
                      + " (" + escape(row["security_scope"].get(
                          "financial_status_label", "UNVERIFIED")) + ")"
-                     + "<br>Volume-First: "
+                     + "<br>Volume-First(거래량 변화 먼저 확인): "
                      + escape(row["volume_first_context"].get("status", "미확인"))
                      + "<br>연구 경로: " + escape(row.get("detector_profile", "NASDAQ_7_0"))
                      + " · " + escape(row["issuer_region_context"].get(
                          "status", "미확인"))
-                     + "<br>SEC: " + escape(row["sec_status"])
+                     + "<br>SEC(미국 증권거래위원회 공시): " + escape(row["sec_status"])
                      + "<br>공시 키워드: "
                      + escape(", ".join(terms) or "확인 없음/미확인")
                      + "<br>역분할·상장통지: "
@@ -446,6 +458,7 @@ def render_html(report: dict) -> str:
                      + "<br>OS(발행주식 수): "
                      + escape(os_text)
                      + " · Float(유통주식 수): 공식값 미확인"
+                     + "</p><p><strong>쉬운 종합 판단:</strong> " + escape(plain_summary)
                      + "</p><p class='risk'>주의: " + escape(risks)
                      + "</p><small>이 점수는 관찰 순서이며 매수 점수가 아닙니다.</small></article>")
     lines.append("<p>스크리너 일부 후보만 다룹니다. 공시 키워드는 계약 조건·현재 잔여 수량의 확정 근거가 아닙니다.</p></main></html>")
