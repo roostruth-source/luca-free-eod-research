@@ -1,0 +1,153 @@
+name: LUCA December 2 morning observation
+on:
+  push:
+    branches: ['research/luca-desk-20261202-once']
+    paths: ['.github/workflows/luca-desk-20261202-once.yml']
+permissions:
+  contents: write
+  statuses: write
+jobs:
+  archive:
+    if: github.event.before == 'f7d88546b5b84e313b0e188540f077c7b0c34e19' && github.run_attempt == 1 && github.run_number == 1 && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the approved morning window
+        env:
+          APCA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+          APCA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+        run: |
+          python - <<'PYTHON'
+          """Read-only collection of the fixed Alpaca SIP requests. No external libraries."""
+          import json
+          import os
+          from datetime import datetime, timezone
+          from hashlib import sha256
+          from pathlib import Path
+          from urllib.error import HTTPError
+          from urllib.request import HTTPRedirectHandler, Request, build_opener
+          from urllib.parse import urlencode
+
+
+
+
+          class RejectRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args):
+                  return None
+
+
+          def fetch(requests, folder):
+              key = os.getenv("APCA_API_KEY_ID") or os.getenv("ALPACA_API_KEY_ID")
+              secret = os.getenv("APCA_API_SECRET_KEY") or os.getenv("ALPACA_API_SECRET_KEY")
+              if not key or not secret:
+                  raise SystemExit("현재 환경에 Alpaca 조회 인증이 없습니다.")
+              folder.mkdir(exist_ok=False)
+              opener = build_opener(RejectRedirect())
+              index = {"source": "Alpaca "+requests[0]["params"]["feed"].upper(), "status": "INCOMPLETE", "pages": []}
+              manifest = folder / "manifest.json"
+
+              def save():
+                  temp = manifest.with_suffix(".tmp")
+                  temp.write_text(json.dumps(index, indent=2), encoding="utf-8")
+                  temp.replace(manifest)
+
+              save()
+              try:
+                  for task in requests:
+                      params = dict(task["params"])
+                      tokens = set()
+                      for number in range(1, 101):
+                          url = "https://data.alpaca.markets/v2/stocks/bars?" + urlencode(params)
+                          req = Request(url, headers={"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret})
+                          requested = datetime.now(timezone.utc).isoformat()
+                          with opener.open(req, timeout=30) as response:
+                              raw = response.read()
+                          name = f"batch_{task['batch']}_{number}.json"
+                          (folder / name).write_bytes(raw)
+                          index["pages"].append(dict(file=name, url=url, requested_utc=requested, received_utc=datetime.now(timezone.utc).isoformat(),
+                                                     sha256=sha256(raw).hexdigest()))
+                          save()
+                          data = json.loads(raw)
+                          if "bars" not in data or not isinstance(data["bars"], dict):
+                              raise ValueError("Missing bars object")
+                          if set(data["bars"]) - set(params["symbols"].split(",")):
+                              raise ValueError("Unexpected symbol")
+                          if not (token := data["next_page_token"]):
+                              break
+                          if token in tokens:
+                              raise ValueError("Repeated page token")
+                          tokens.add(token)
+                          params["page_token"] = token
+                      else:
+                          raise ValueError("Pagination incomplete")
+                  index["status"] = "RESPONSES_ARCHIVED"
+              except Exception as exc:
+                  index["error"] = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
+                  raise
+              finally:
+                  save()
+
+
+
+          requests = [{'batch': 1, 'params': {'symbols': 'CCC,CIGL,DCGO,GMEX,GRAB,IREN,IVVD,LABT,MEDS,MSS,NOK,NXAT,OPEN,PAAI,PLUG,RAYA,SOAR,VIVS,VWAV,WETO', 'timeframe': '1Min', 'feed': 'sip', 'adjustment': 'raw', 'asof': '-', 'start': '2026-12-02T14:30:00+00:00', 'end': '2026-12-02T15:59:00+00:00', 'limit': 10000, 'sort': 'asc'}}]
+          if datetime.now(timezone.utc) < datetime.fromisoformat("2026-12-02T16:16:00+00:00"):
+              raise ValueError("Window not ready")
+          failures = []
+          for feed in ("iex","sip"):
+              requests[0]["params"]["feed"] = feed
+              root = Path(feed)
+              root.mkdir()
+              try:
+                  fetch(requests, root/"responses")
+              except Exception as exc:
+                  failures.append(type(exc).__name__)
+          if failures:
+              raise SystemExit("Incomplete response")
+          PYTHON
+      - name: Seal available responses for the research owner
+        if: always()
+        run: |
+          test -d iex || test -d sip
+          cat > recipient.pem <<'CERTIFICATE'
+          -----BEGIN CERTIFICATE-----
+          MIIEETCCAnmgAwIBAgIUWhX3ZldAMME9ySI+V2fj9DRY6BUwDQYJKoZIhvcNAQEL
+          BQAwGDEWMBQGA1UEAwwNTFVDQS0yMDI2MTIwMjAeFw0yNjEyMDIxNzM0NDVaFw0y
+          NjEyMTIxNzM0NDVaMBgxFjAUBgNVBAMMDUxVQ0EtMjAyNjEyMDIwggGiMA0GCSqG
+          SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDqEYq9wFThaDCEfrj+4/+1zZjAialyWRwk
+          hM5Idx//k/E7I4DOoJH6GJS1WPGhMxSKCjj1DkWfAfe6lbeCt9jziDHdbOB3PT08
+          aPlP/FCe1kwNkiRiat2Ly3OegqCKvgpV2a7JssVm449zSJlgcvY2bmfIGAQ93eQc
+          HHBROReJsoC72mDMVaWV8Q7lCfBOpYu+CjtRx3Bm3pjs+6Qkdp2ABTKwIC9JJgME
+          g4Hh7K34aqbEG00UKS3nr+URVpHkuj9La2ZYmI26WSTq/msaAJwZr4jkwlrkMlBk
+          4iRQ2fHnZQuPdXZ9QMuw8J+r3z3rYkPrnFv0yTTc8z43XGDANT+84Tq89v2yZo/F
+          HxwtLKx4nSDnaHuoYUQXZlsv8IUhb506VspB8IDKFvDB1Ru/JGdtsL9l/j0yJc8y
+          houlSychBFPTBvvWuy8Jfb6CgpL8EfgGsanP9e7oDn15/JkRkzVk3PXa1nT0akZ1
+          a4Uo5Z8tYrFbS4IZ2Ewi45VBZFlqO5sCAwEAAaNTMFEwHQYDVR0OBBYEFOX6In2y
+          dlCPBqOZ7cax9DarENOPMB8GA1UdIwQYMBaAFOX6In2ydlCPBqOZ7cax9DarENOP
+          MA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAOKsb+7oFMOwCEJK
+          sA6Q8KwFX73dbvU5FHx04hkf7h9KRPh5IsoFGX7gEXVV3m93N/DCvdlLOjrld0eb
+          jAjsA9l4SBE+SZ67WL/8ZvRXr5J2cO6MDSvNyaaWdWbahqj/UnU0bcYtzkuT6L78
+          CtYuJLgLpQAa+Gg4Mc3lXMBFymZU1pbJhY5FeGWBjqyRgLJDt0cm9LdMj9GlaDiq
+          h+QfCkcGiVxhONfBneAkyIzeEp9Dx5Va8/kmfZgfE3HHMd+nKLMO9cNNv1eFGrwz
+          vYDIuIXu2iAQ5oKAcgV3EmviMKAW0zuS1rcug8kc1AZkelWqlHV77/9a4kyFFREf
+          YWmqSEdjL0EF4kBPv4zdH/Jt50vMhyFa4m+XRzpXuEeGAXWndeVyXOgOSGbkSlxm
+          ZFgTHPZ678gdkKmK9X+Q2kyUl+y687p38lGLtx+KjxlA66IdX9K6UxGLCBR9wVkr
+          yV/20523s8PexysPOt7juFdBtjw6/PvWDHcH1juaa9IK3awwxw==
+          -----END CERTIFICATE-----
+          CERTIFICATE
+          python -m zipfile -c responses.zip iex sip
+          openssl cms -encrypt -aes-256-gcm -binary -in responses.zip -outform DER -out historical.cms recipient.pem
+      - name: Preserve encrypted evidence on the isolated branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s historical.cms
+          base64 -w0 historical.cms > evidence.b64
+          base64 -w0 evidence.b64 > encoded.txt
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/archive/20261202.cms.b64" -f message="Archive encrypted December 2 responses [skip ci]" -f branch="$GITHUB_REF_NAME" -F content=@encoded.txt >/dev/null
+      - name: Record run link on this research commit
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state="${{ job.status == 'success' && 'success' || 'failure' }}" -f context=luca-desk-dec02 -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
