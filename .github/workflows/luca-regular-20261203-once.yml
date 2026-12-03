@@ -62,7 +62,37 @@ jobs:
           assert all(x['NO_ORDERS'] and x['buy_allowed'] is False for x in rows)
           summary = {k:r.get(k) for k in ('collected_at','source_status','discovery_status','volume_first_collection_status','candidate_count','priority_summary','NO_ORDERS','validation_status')}
           summary['fresh_count'] = sum(x['iex_status']=='WATCH_ONLY_FRESH_IEX' for x in rows)
-          summary['alerts'] = [{k:x.get(k) for k in ('ticker','iex_status','priority_reasons','risk_flags')} for x in rows if x['research_priority_label']=='PRIORITY_1_RESEARCH']
+          from datetime import datetime
+          from volume_first_live import collection_window
+          window = collection_window(datetime.fromisoformat(r['collected_at']))
+          assert window is not None
+          begin, end = window
+          expected = int((end - begin).total_seconds() // 60) + 1
+          summary['expected_minutes_per_studied_symbol'] = expected
+          summary['truncated_candidates'] = r['truncated_candidates']
+          summary['alerts'] = []
+          summary['row_checks'] = []
+          for row in rows:
+              volume = row['volume_first_context']
+              scope = row['security_scope'].get('status')
+              label = row['research_priority_label']
+              fresh = row['iex_status'] == 'WATCH_ONLY_FRESH_IEX'
+              count = volume.get('observed_bar_count')
+              summary['row_checks'].append({
+                  'ticker': row['ticker'], 'scope': scope, 'priority': label,
+                  'fresh_price': fresh, 'volume_status': volume.get('status'),
+                  'observed_minutes': count,
+                  'full_minute_window': type(count) is int and count == expected,
+              })
+              if label == 'PRIORITY_1_RESEARCH':
+                  pattern = volume['latest_pattern']
+                  assert fresh and volume['volume_first_recent'] is True
+                  assert scope == 'COMMON_EQUITY_CANDIDATE_SCOPE'
+                  summary['alerts'].append({
+                      'ticker': row['ticker'], 'priority_reasons': row['priority_reasons'],
+                      'risk_flags': row['risk_flags'],
+                      'signal_knowable_at': pattern['bar_knowable_after_utc'],
+                  })
           Path('/tmp/luca-summary.json').write_text(json.dumps(summary,ensure_ascii=False))
           print(json.dumps(summary,ensure_ascii=False))
           PY
