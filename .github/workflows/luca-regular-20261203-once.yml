@@ -1,0 +1,74 @@
+name: LUCA regular session one observation 2026-12-03
+on:
+  push:
+    branches: [research/luca-regular-20261203-once]
+    paths: [research/luca-regular-20261203-once.approved]
+permissions:
+  contents: read
+jobs:
+  observe:
+    if: github.run_attempt == 1 && github.event.created == false && github.event.forced == false && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: research/v10_rabbitstock
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify isolated single-use trigger
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          test "$(git rev-parse HEAD^)" = "$BEFORE"
+          test "$(git -C ../.. diff --no-relative --name-status "$BEFORE" HEAD)" = "$(printf 'A\tresearch/luca-regular-20261203-once.approved')"
+          test "$(cat ../luca-regular-20261203-once.approved)" = "2026-12-03 REGULAR WATCH_ONLY NO_ORDERS"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run original offline checks
+        run: |
+          python -m unittest discover -q
+          python ../v03_stage24/test_auto_enrich_iex.py
+      - name: Check regular session and collect once
+        env:
+          ALPACA_KEY: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_SECRET: ${{ secrets.ALPACA_API_SECRET_KEY }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          python - <<'PY'
+          import os, subprocess, sys
+          from datetime import datetime
+          import scheduled_observation_guard as guard
+          now = datetime.now(guard.ET)
+          branch = os.environ['GITHUB_REF_NAME']
+          assert branch == 'research/luca-regular-20261203-once'
+          guard.EXPECTED_BRANCHES.add(branch)
+          check = guard.evaluate(now, 'workflow_dispatch', branch, guard.EXPECTED_APPROVAL)
+          assert check['run_scan'] and check['market_session'] == 'REGULAR' and now.date().isoformat() == '2026-12-03', check
+          assert os.environ['ALPACA_KEY'] and os.environ['ALPACA_SECRET']
+          subprocess.run([sys.executable, 'run_live_research.py', '--output', '/tmp/luca.json', '--html-output', '/tmp/luca.html'], check=True)
+          PY
+      - name: Save derived observation summary
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          r = json.loads(Path('/tmp/luca.json').read_text())
+          assert r['NO_ORDERS'] and r['WATCH_ONLY'] and r['validation_status'] == 'NOT_VALIDATED'
+          rows = r['rows']
+          assert all(x['NO_ORDERS'] and x['buy_allowed'] is False for x in rows)
+          summary = {k:r.get(k) for k in ('collected_at','source_status','discovery_status','volume_first_collection_status','candidate_count','priority_summary','NO_ORDERS','validation_status')}
+          summary['fresh_count'] = sum(x['iex_status']=='WATCH_ONLY_FRESH_IEX' for x in rows)
+          summary['alerts'] = [{k:x.get(k) for k in ('ticker','iex_status','priority_reasons','risk_flags')} for x in rows if x['research_priority_label']=='PRIORITY_1_RESEARCH']
+          Path('/tmp/luca-summary.json').write_text(json.dumps(summary,ensure_ascii=False))
+          print(json.dumps(summary,ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luca-regular-summary
+          path: /tmp/luca-summary.json
+          if-no-files-found: error
+          retention-days: 1
