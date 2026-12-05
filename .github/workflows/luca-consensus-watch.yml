@@ -1,0 +1,63 @@
+name: LUCA three delayed observations
+on:
+  push:
+    branches: ['research/luca-consensus-watch']
+    paths: ['watch/requests/*.once']
+permissions:
+  contents: write
+concurrency:
+  group: luca-watch-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  watch:
+    if: github.repository == 'roostruth-source/luca-free-eod-research' && github.event.repository.private == false && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate one new request and load the frozen collector
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/commits/$GITHUB_SHA" > commit.json
+          path=$(jq -er 'select((.parents|length)==1 and (.files|length)==1 and .files[0].status=="added") | .files[0].filename' commit.json)
+          [[ "$path" =~ ^watch/requests/([0-9]{4}-[0-9]{2}-[0-9]{2}-(1020|1150|1320))\.once$ ]]
+          slot="${BASH_REMATCH[1]}"
+          gh api -X GET "$repo/commits" -f sha="$GITHUB_SHA" -f path="$path" -f per_page=2 | jq -e --arg sha "$GITHUB_SHA" 'length==1 and .[0].sha==$sha' >/dev/null
+          gh api "$repo/contents/$path?ref=$GITHUB_SHA" --jq .content | base64 -d > request
+          echo "WATCH_ONLY NO_ORDERS $slot" | cmp - request
+          for name in watch.py recipient.pem; do
+            gh api "$repo/contents/watch/$name?ref=$GITHUB_SHA" --jq .content | base64 -d > "$name"
+          done
+          sha256sum -c <<'SUMS'
+          d8d6ac3c5b80cdfe06ea0e12c28f2023274e5672adef3defb81f06f6ed654646  watch.py
+          6abfab4a274c7b2ad775063b559730cd8516d1cbfdadc05891a3a9d3ae6b2643  recipient.pem
+          SUMS
+          echo "SLOT_ID=$slot" >> "$GITHUB_ENV"
+      - name: Read delayed historical bars
+        env:
+          ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+        run: python watch.py
+      - name: Preserve available data encrypted
+        if: always() && env.SLOT_ID != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -f private-evidence/run.json
+          python -m zipfile -c raw.zip private-evidence
+          openssl cms -encrypt -binary -aes-256-gcm -in raw.zip -outform DER -out result.cms recipient.pem
+          base64 -w0 result.cms > result.b64
+          base64 -w0 result.b64 > content.txt
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/watch/archive/$SLOT_ID.cms.b64" -f branch="$GITHUB_REF_NAME" -f message="Seal observation $SLOT_ID [skip ci]" -F content=@content.txt >/dev/null
+
+      - name: Keep encrypted recovery copy when branch storage fails
+        if: failure() && env.SLOT_ID != '' && hashFiles('result.cms') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: encrypted-recovery-${{ env.SLOT_ID }}
+          path: result.cms
+          retention-days: 7
+          if-no-files-found: error
