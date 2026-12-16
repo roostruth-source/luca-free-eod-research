@@ -1,0 +1,76 @@
+name: LUCA 100 delayed SIP 20261217 once
+on:
+  push:
+    branches: ['research/luca-pilot100-20261217-once']
+    paths: ['pilot100/2026-12-17.once']
+permissions:
+  contents: write
+concurrency:
+  group: luca-pilot100-20261217
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.repository == 'roostruth-source/luca-free-eod-research' && github.event.repository.private == false && github.run_attempt == 1 && github.event.created == false && github.event.forced == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Require a unique single file and frozen collector
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          req=pilot100/2026-12-17.once
+          gh api "$repo/commits/$GITHUB_SHA" > commit.json
+          jq -e --arg req "$req" --arg prev "$BEFORE" '(.parents|length)==1 and .parents[0].sha==$prev and (.files|length)==1 and .files[0].filename==$req and .files[0].status=="added"' commit.json >/dev/null
+          gh api -X GET "$repo/commits" -f sha="$GITHUB_SHA" -f path="$req" -f per_page=2 | jq -e --arg sha "$GITHUB_SHA" 'length==1 and .[0].sha==$sha' >/dev/null
+          gh api -X GET "$repo/commits" -f sha="$GITHUB_SHA" -f path=pilot100/archive -f per_page=1 | jq -e 'length==0' >/dev/null
+          gh api "$repo/contents/$req?ref=$GITHUB_SHA" --jq .content | base64 -d > request
+          echo "PILOT100 2026-12-17 WATCH_ONLY NO_ORDERS" | cmp - request
+          gh api "$repo/contents/pilot100/collect.py?ref=$GITHUB_SHA" --jq .content | base64 -d > collect.py
+          gh api "$repo/contents/watch/recipient.pem?ref=$GITHUB_SHA" --jq .content | base64 -d > recipient.pem
+          sha256sum -c <<'SUMS'
+          3d04d89466c9f5291006ee8da3725e43d5fb39b603f037151dd2e577aa5a421d  collect.py
+          6abfab4a274c7b2ad775063b559730cd8516d1cbfdadc05891a3a9d3ae6b2643  recipient.pem
+          SUMS
+          openssl x509 -in recipient.pem -checkend 3600 -noout
+          echo "PILOT_GATE=ok" >> "$GITHUB_ENV"
+      - name: Read one delayed historical page chain
+        env:
+          ALPACA_API_KEY_ID: ${{ secrets.ALPACA_API_KEY_ID }}
+          ALPACA_API_SECRET_KEY: ${{ secrets.ALPACA_API_SECRET_KEY }}
+        run: python3 -I collect.py
+      - name: Seal complete or partial evidence
+        if: always() && env.PILOT_GATE == 'ok'
+        run: |
+          set -euo pipefail
+          test -f receipt/manifest.json
+          python3 -m zipfile -c private.zip receipt
+          openssl cms -encrypt -binary -aes-256-gcm -in private.zip -outform DER -out temp.cms recipient.pem
+          mv temp.cms result.cms
+      - name: Archive encrypted parts in one fast-forward
+        if: always() && env.PILOT_GATE == 'ok' && hashFiles('result.cms') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          mkdir parts
+          base64 -w0 result.cms | split -d -a 3 -b 96000 - parts/part-
+          sha256sum result.cms | cut -d' ' -f1 > parts/digest
+          for f in parts/*; do
+            jq -nc --arg path "pilot100/archive/${f##*/}" --rawfile content "$f" '{path:$path,mode:"100644",type:"blob",content:$content}'
+          done > blobs
+          base=$(jq -er .commit.tree.sha commit.json)
+          tree=$(jq -sc --arg base "$base" '{base_tree:$base,tree:.}' blobs | gh api --method POST "$repo/git/trees" --input - --jq .sha)
+          rev=$(gh api --method POST "$repo/git/commits" -f message="Seal pilot100 20261217 [skip ci]" -f tree="$tree" -f "parents[]=$GITHUB_SHA" --jq .sha)
+          gh api --method PATCH "$repo/git/refs/heads/$GITHUB_REF_NAME" -f sha="$rev" -F force=false --silent
+      - name: Retain ciphertext on failure
+        if: failure() && env.PILOT_GATE == 'ok' && hashFiles('result.cms') != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pilot100-encrypted-recovery
+          path: result.cms
+          retention-days: 7
+          if-no-files-found: error
